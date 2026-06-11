@@ -1,0 +1,34 @@
+{
+  "service_cases": [
+    {
+      "case_id": "CASE-3CBE5C0A",
+      "created_at": "2026-06-11T10:51:14.848724+00:00",
+      "case_status": "ready_for_dispatch",
+      "priority": "high",
+      "customer_name": "John Smith",
+      "customer_location": "Chicago office",
+      "product_category": "sensor_faucet",
+      "serial_number": "SF-2021-78432",
+      "issue_summary": "Sensor faucet not activating when hands are placed under it, purchased January 2021",
+      "issue_type": "troubleshooting",
+      "confidence_level": "high",
+      "confidence_pct": "80% for batteries, 15% for the solenoid",
+      "troubleshooting_steps": [
+        "Step 1: Check if batteries are properly installed. Replace batteries with ZE-SEN-BATT-AA if found drained.",
+        "Step 2: Verify if the solenoid valve is operational. If non-responsive, replace with ZE-AQ-SOL-100."
+      ],
+      "warranty_status": "not_eligible",
+      "is_consumable": true,
+      "parts_needed": true,
+      "part_number": "ZE-SEN-BATT-AA",
+      "part_name": "Lithium AA Battery Pack (4 pcs)",
+      "unit_price_usd": 12.0,
+      "secondary_part_number": "ZE-AQ-SOL-100",
+      "secondary_part_name": "AquaSense Faucet Solenoid",
+      "secondary_unit_price_usd": 65.0,
+      "approval_required": false,
+      "approval_reasons": [],
+      "approval_status": "auto_approved"
+    }
+  ]
+}

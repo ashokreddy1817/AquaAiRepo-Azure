@@ -1,0 +1,11 @@
+.git
+__pycache__
+*.pyc
+*.pyo
+.gitignore
+README.md
+deploy.bat
+deploy.sh
+deploy_new.bat
+redeploy.bat
+deploy_aquaresolve.ps1
