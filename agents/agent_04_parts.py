@@ -16,7 +16,7 @@ from .search_helper import search_azure_index, SEARCH_INDEX_JSON, SEARCH_INDEX_P
 
 load_dotenv(override=False)
 
-APPROVAL_THRESHOLD_USD = 150.00
+APPROVAL_THRESHOLD_USD = 50.00
 
 
 def _get_parts_context(product_category, symptoms, known_part_number):
@@ -48,7 +48,6 @@ def recommend_part(
     """Recommend a replacement part from the Zurn Elkay parts catalog."""
     context = _get_parts_context(product_category, symptoms, known_part_number)
     if context:
-        print(f"  RAG SOURCE (Parts): Azure AI Search")
         return json.dumps({
             "found": True,
             "source": "azure_ai_search",
@@ -80,14 +79,11 @@ Always call recommend_part first. Never guess part numbers.
 The tool returns a "search_context" field containing parts catalog data,
 issue-to-part mappings, pricing, and availability from the Zurn Elkay database.
 
-You MUST read search_context carefully and extract:
-
   PRIMARY PART — part_number, part_name, unit_price_usd, in_stock, is_consumable.
     Read all values from the RAG data. Match each part number to its exact price row.
 
   SECONDARY PART — secondary_part_number, secondary_part_name, secondary_unit_price_usd.
-    The RAG data often lists primary AND secondary parts per symptom. Always include
-    the secondary part if the context mentions one.
+    Always include secondary part if context mentions one for this symptom.
 
   CONFIDENCE — use percentages from the RAG data if provided.
 
@@ -163,8 +159,4 @@ async def run_parts_agent(agent, intake_result, knowledge_result=None):
             "approval_reason": "Manual review needed.",
         }
 
-    print(f"  PartsAgent -> {result.get('part_number', '?')} | "
-          f"${result.get('unit_price_usd', 0)} | "
-          f"secondary: {result.get('secondary_part_number', 'none')} | "
-          f"{result.get('confidence', '?')}")
     return result

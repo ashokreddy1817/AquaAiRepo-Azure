@@ -1,10 +1,3 @@
-"""
-================================================================
-AGENT 01 - INTAKE AGENT
-Microsoft Agent Framework + Azure OpenAI (Credential Auth via DefaultAzureCredential)
-================================================================
-"""
-
 import json
 import uuid
 from typing import Annotated
@@ -141,11 +134,4 @@ ADD approval_agent   → if priority high/critical OR warranty_claim OR parts ne
 
 async def run_intake_agent(agent: Agent, user_message: str) -> dict:
     await agent.run(user_message)
-    print(f"  IntakeAgent -> {routing_decision.get('product_category')} | "
-          f"{routing_decision.get('issue_type')} | "
-          f"{routing_decision.get('priority', '').upper()}")
-    print(f"     Case   : {routing_decision.get('case_reference')}")
-    print(f"     Serial : {routing_decision.get('serial_number')}")
-    print(f"     Date   : {routing_decision.get('purchase_date')}")
-    print(f"     Route  : {', '.join(routing_decision.get('next_agents', []))}")
     return dict(routing_decision)

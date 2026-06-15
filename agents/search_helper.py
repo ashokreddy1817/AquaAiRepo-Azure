@@ -2,7 +2,7 @@ import json
 import os
 import urllib.request
 from dotenv import load_dotenv
-from azure.identity import AzureCliCredential
+from azure.identity import DefaultAzureCredential
 
 load_dotenv(override=False)
 
@@ -10,7 +10,7 @@ SEARCH_ENDPOINT   = os.getenv("AZURE_SEARCH_ENDPOINT", "")
 SEARCH_INDEX_JSON = os.getenv("AZURE_SEARCH_INDEX_JSON", "rag-for-json")
 SEARCH_INDEX_PDF  = os.getenv("AZURE_SEARCH_INDEX_PDF", "rag-for-pdf")
 
-_credential = AzureCliCredential()
+_credential = DefaultAzureCredential()
 
 
 def _get_search_token() -> str:
@@ -20,7 +20,6 @@ def _get_search_token() -> str:
 
 def search_azure_index(query: str, index_name: str, top: int = 3) -> list:
     if not SEARCH_ENDPOINT:
-        print(f"  WARNING: AZURE_SEARCH_ENDPOINT not set, skipping")
         return []
 
     url = f"{SEARCH_ENDPOINT}/indexes/{index_name}/docs/search?api-version=2023-11-01"
@@ -44,9 +43,7 @@ def search_azure_index(query: str, index_name: str, top: int = 3) -> list:
         )
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-            results = data.get("value", [])
-            print(f"  Azure Search ({index_name}) -> {len(results)} chunks")
-            return results
+            return data.get("value", [])
     except Exception as e:
         print(f"  WARNING: Azure Search ({index_name}) failed: {e}")
         return []

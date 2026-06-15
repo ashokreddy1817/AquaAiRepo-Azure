@@ -1,19 +1,18 @@
 """
-================================================================
 AGENT 05 - SERVICE ACTION AGENT
-Microsoft Agent Framework + Azure OpenAI (Credential Auth via DefaultAzureCredential)
-
-FIX: Corrected approval logic — parts under $150 auto-approve.
-     Added secondary parts, consumable flag, confidence_pct passthrough.
-================================================================
+Cases saved to Azure SQL using DefaultAzureCredential.
+Falls back to local JSON if SQL unavailable.
 """
 
 import json
 import os
+import struct
+import pyodbc
 from datetime import datetime, timezone
 from typing import Annotated
 
 from agent_framework import Agent, tool
+from azure.identity import DefaultAzureCredential
 from dotenv import load_dotenv
 from pydantic import Field
 
@@ -22,10 +21,101 @@ from .client import get_client
 load_dotenv(override=False)
 
 CASES_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "service_cases.json")
-APPROVAL_THRESHOLD_USD = 150.00
+APPROVAL_THRESHOLD_USD = 50.00
+
+AZURE_SQL_SERVER   = os.getenv("AZURE_SQL_SERVER", "")
+AZURE_SQL_DATABASE = os.getenv("AZURE_SQL_DATABASE", "")
+
+
+def _get_sql_connection():
+    credential = DefaultAzureCredential()
+    token = credential.get_token("https://database.windows.net/.default")
+    token_bytes = token.token.encode("utf-16-le")
+    token_struct = struct.pack(f"<I{len(token_bytes)}s", len(token_bytes), token_bytes)
+    conn_string = (
+        f"Driver={{ODBC Driver 18 for SQL Server}};"
+        f"Server=tcp:{AZURE_SQL_SERVER},1433;"
+        f"Database={AZURE_SQL_DATABASE};"
+        f"Encrypt=yes;TrustServerCertificate=no;Connection Timeout=30;"
+    )
+    return pyodbc.connect(conn_string, attrs_before={1256: token_struct})
 
 
 def _save_case(record):
+    if not AZURE_SQL_SERVER:
+        _save_case_local(record)
+        return
+
+    try:
+        conn = _get_sql_connection()
+        cursor = conn.cursor()
+
+        primary_cost = float(record.get("unit_price_usd", 0) or 0)
+        secondary_cost = float(record.get("secondary_unit_price_usd", 0) or 0)
+        total_cost = primary_cost + secondary_cost
+
+        steps = record.get("troubleshooting_steps", [])
+        steps_str = " | ".join(steps) if isinstance(steps, list) else str(steps or "")
+
+        reasons = record.get("approval_reasons", [])
+        reasons_str = ", ".join(reasons) if isinstance(reasons, list) else str(reasons or "")
+
+        sec_pn = record.get("secondary_part_number")
+        if sec_pn and str(sec_pn).lower() in ["none", "unknown", "null", ""]:
+            sec_pn = None
+        sec_name = record.get("secondary_part_name")
+        if sec_name and str(sec_name).lower() in ["none", "unknown", "null", ""]:
+            sec_name = None
+
+        cursor.execute("""
+            INSERT INTO ServiceCases (
+                case_id, case_status, priority, customer_name, customer_location,
+                product_category, serial_number, issue_summary, issue_type,
+                confidence_level, confidence_pct, troubleshooting_steps,
+                warranty_status, is_consumable, parts_needed,
+                part_number, part_name, unit_price_usd,
+                secondary_part_number, secondary_part_name, secondary_unit_price_usd,
+                total_cost, approval_required, approval_status, approval_reasons,
+                notification_sent
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """,
+            record.get("case_id"),
+            record.get("case_status"),
+            record.get("priority"),
+            record.get("customer_name"),
+            record.get("customer_location"),
+            record.get("product_category"),
+            record.get("serial_number"),
+            record.get("issue_summary"),
+            record.get("issue_type"),
+            record.get("confidence_level"),
+            record.get("confidence_pct"),
+            steps_str,
+            record.get("warranty_status"),
+            1 if record.get("is_consumable") else 0,
+            1 if record.get("parts_needed") else 0,
+            record.get("part_number"),
+            record.get("part_name"),
+            primary_cost,
+            sec_pn,
+            sec_name,
+            secondary_cost,
+            total_cost,
+            1 if record.get("approval_required") else 0,
+            record.get("approval_status", "pending"),
+            reasons_str,
+            0,
+        )
+
+        conn.commit()
+        conn.close()
+
+    except Exception as e:
+        print(f"  WARNING: Azure SQL insert failed: {e}")
+        _save_case_local(record)
+
+
+def _save_case_local(record):
     try:
         path = os.path.abspath(CASES_PATH)
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -38,7 +128,7 @@ def _save_case(record):
         with open(path, "w") as f:
             json.dump(data, f, indent=2)
     except Exception as e:
-        print(f"  Note: Could not save case to file: {e}")
+        print(f"  WARNING: Local fallback also failed: {e}")
 
 
 @tool(approval_mode="never_require")
@@ -52,7 +142,7 @@ def create_service_case(
     issue_type: Annotated[str, Field(description="Issue classification")],
     priority: Annotated[str, Field(description="low | medium | high | critical")],
     warranty_status: Annotated[str, Field(description="eligible | not_eligible | needs_review | unknown")],
-    is_consumable: Annotated[str, Field(description="true if the part is a consumable like filter/cartridge")],
+    is_consumable: Annotated[str, Field(description="true if consumable like filter/cartridge")],
     parts_needed: Annotated[str, Field(description="true or false")],
     part_number: Annotated[str, Field(description="Primary part SKU or unknown")],
     part_name: Annotated[str, Field(description="Primary part display name or unknown")],
@@ -65,7 +155,7 @@ def create_service_case(
     case_status: Annotated[str, Field(description="pending_approval | ready_for_dispatch | info_only | escalated")],
     troubleshooting_steps: Annotated[str, Field(description="Pipe-separated steps or none")],
     confidence_level: Annotated[str, Field(description="high | medium | low")],
-    confidence_pct: Annotated[str, Field(description="Percentage breakdown e.g. 95% for red_filter_light, 70% for low_water_flow")],
+    confidence_pct: Annotated[str, Field(description="Percentage breakdown")],
 ) -> str:
     """Create a service case record from all upstream agent outputs."""
     timestamp = datetime.now(timezone.utc).isoformat()
@@ -80,6 +170,7 @@ def create_service_case(
         sec_price = float(secondary_unit_price_usd)
     except (ValueError, TypeError):
         sec_price = 0.0
+
     reasons = [r.strip() for r in approval_reasons.split(",") if r.strip() and r.strip().lower() != "none"]
     steps = [s.strip() for s in troubleshooting_steps.split("|") if s.strip() and s.strip().lower() != "none"]
 
@@ -110,6 +201,7 @@ def create_service_case(
         "approval_reasons": reasons,
         "approval_status": "pending" if approval_bool else "auto_approved",
     }
+
     _save_case(record)
     return json.dumps(record)
 
@@ -120,25 +212,20 @@ def create_service_action_agent():
         name="ZurnElkay-ServiceActionAgent",
         instructions=f"""
 You are the Service Action Agent for Zurn Elkay Smart Service.
-You receive the complete context from all upstream agents.
 Always call create_service_case. Never reply in plain text.
 
-Set case_status using these rules:
-  escalated          -> priority is critical
-  pending_approval   -> approval_required is true
-  ready_for_dispatch -> no approval needed, part in stock, confidence high/medium
-  info_only          -> general_inquiry issue type, no part needed
+Set case_status:
+  escalated          → priority is critical
+  pending_approval   → approval_required is true
+  ready_for_dispatch → no approval needed, part in stock
+  info_only          → general_inquiry, no part needed
 
-APPROVAL LOGIC (CRITICAL):
-  The approval_required field should be determined by COST THRESHOLD:
-    Total part cost under ${APPROVAL_THRESHOLD_USD:.0f} → approval_required = false → auto-approved
-    Total part cost ${APPROVAL_THRESHOLD_USD:.0f}-$500 → approval_required = true → manager approval
-    Total part cost $500+ → approval_required = true → director approval
-  Priority high/critical does NOT automatically require approval if cost is under threshold.
-  Consumable parts not covered by warranty still follow the cost threshold rule.
+APPROVAL LOGIC:
+  Under ${APPROVAL_THRESHOLD_USD:.0f} → approval_required = false
+  ${APPROVAL_THRESHOLD_USD:.0f}-$500 → approval_required = true (manager)
+  $500+ → approval_required = true (director)
 
-IMPORTANT: After calling create_service_case, your final response must be
-ONLY the JSON that the tool returned. No additional text.
+After calling create_service_case return ONLY the JSON from the tool.
 """,
         tools=[create_service_case],
     )
@@ -150,7 +237,6 @@ async def run_service_action_agent(agent, intake_result, knowledge_result=None,
     wr = warranty_result or {}
     pr = parts_result or {}
 
-    # Calculate total part cost
     try:
         primary_cost = float(pr.get("unit_price_usd", 0))
     except (ValueError, TypeError):
@@ -161,16 +247,13 @@ async def run_service_action_agent(agent, intake_result, knowledge_result=None,
         secondary_cost = 0.0
     total_cost = primary_cost + secondary_cost
 
-    # Determine approval based on COST THRESHOLD — not just priority
     approval_reasons = []
     if total_cost >= APPROVAL_THRESHOLD_USD:
         approval_reasons.append(f"Total part cost ${total_cost:.2f} exceeds ${APPROVAL_THRESHOLD_USD:.0f} threshold")
-    if wr.get("approval_required") and total_cost >= APPROVAL_THRESHOLD_USD:
-        approval_reasons.append(wr.get("decision_reason", "Warranty review required")[:80])
 
     approval_required = bool(approval_reasons)
-
     priority = intake_result.get("priority", "medium")
+
     if priority == "critical":
         case_status = "escalated"
     elif approval_required:
@@ -178,12 +261,9 @@ async def run_service_action_agent(agent, intake_result, knowledge_result=None,
     elif intake_result.get("issue_type") == "general_inquiry":
         case_status = "info_only"
     else:
-        # No approval needed — dispatch or ready regardless of stock status
         case_status = "ready_for_dispatch"
 
     steps_str = " | ".join(kr.get("troubleshooting_steps", [])) if isinstance(kr.get("troubleshooting_steps"), list) else "none"
-
-    # Determine consumable status
     is_consumable = kr.get("is_consumable", False) or pr.get("is_consumable", False)
 
     msg = f"""
@@ -210,7 +290,6 @@ KNOWLEDGE:
 
 WARRANTY:
   warranty_status    : {wr.get('warranty_status', 'unknown')}
-  is_consumable      : {wr.get('is_consumable', is_consumable)}
 
 PARTS (PRIMARY):
   part_name          : {pr.get('part_name', 'unknown')}
@@ -271,5 +350,5 @@ Call create_service_case with all of the above.
             "confidence_pct": kr.get("confidence_pct", "unknown"),
         }
 
-    print(f"  ServiceActionAgent -> {result.get('case_id', '?')} | {result.get('case_status', '?').upper()}")
+    print(f"  Case {result.get('case_id', '?')} | {result.get('case_status', '?').upper()} | ${total_cost:.2f}")
     return result

@@ -18,7 +18,7 @@ from .search_helper import get_search_context
 load_dotenv(override=False)
 
 TODAY = date.today().isoformat()
-APPROVAL_THRESHOLD_USD = 150.00
+APPROVAL_THRESHOLD_USD = 50.00
 
 
 @tool(approval_mode="never_require")
@@ -38,7 +38,6 @@ def validate_warranty(
         extra_terms="warranty coverage period consumable exclusion claim rules"
     )
     if context:
-        print(f"  RAG SOURCE (Warranty): Azure AI Search")
         return json.dumps({
             "found": True,
             "source": "azure_ai_search",
@@ -74,22 +73,16 @@ The tool returns a "search_context" field containing warranty rules, coverage
 policies, consumable exclusion rules, and warranty periods from the Zurn Elkay
 knowledge base.
 
-You MUST read search_context carefully and determine:
-
 FOR THE PRIMARY PART:
-  - Is it a consumable? Read this from the RAG data (warranty rules section).
-    Consumables are NOT covered under warranty.
-  - If not consumable, check warranty period from the RAG data and compare
-    purchase_date to today ({TODAY}). If expired, set not_eligible.
-  - If purchase_date is unknown, set needs_review.
+  - Is it a consumable? Read from RAG. Consumables are NOT covered.
+  - If not consumable, check warranty period from RAG vs purchase_date.
+  - If expired → not_eligible. If unknown date → needs_review.
 
 FOR THE SECONDARY PART (if provided):
-  - Evaluate it independently — same rules apply.
-  - Even if the primary part is a consumable, the secondary part may still
-    be a mechanical component with its own warranty status.
+  - Evaluate independently — same rules apply.
 
 APPROVAL THRESHOLD:
-  Under ${APPROVAL_THRESHOLD_USD:.0f} → approval_required = false (auto-approved)
+  Under ${APPROVAL_THRESHOLD_USD:.0f} → approval_required = false
   ${APPROVAL_THRESHOLD_USD:.0f}-$500 → approval_required = true (manager)
   $500+ → approval_required = true (director)
 
@@ -131,7 +124,6 @@ async def run_warranty_agent(agent, intake_result):
         f"Today's date: {TODAY}\n\n"
         "Search the knowledge base for warranty rules.\n"
         "Determine warranty status for BOTH primary and secondary parts independently.\n"
-        "Read warranty periods, consumable rules, and coverage from the RAG data.\n"
         "Return JSON only."
     )
     response = await agent.run(msg)
@@ -163,8 +155,4 @@ async def run_warranty_agent(agent, intake_result):
             "secondary_part_warranty_reason": None,
         }
 
-    print(f"  WarrantyAgent -> {result.get('warranty_status', '?').upper()} | "
-          f"Consumable: {result.get('is_consumable', '?')} | "
-          f"Approval: {result.get('approval_required', '?')} | "
-          f"Secondary: {result.get('secondary_part_warranty_status', 'N/A')}")
     return result

@@ -4,3 +4,4 @@ pydantic
 fastapi
 uvicorn>=0.31.1
 azure-identity
+pyodbc

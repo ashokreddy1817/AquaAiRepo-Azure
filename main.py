@@ -2,6 +2,20 @@
 ================================================================
 ZURN ELKAY SMART SERVICE - FastAPI HTTP Wrapper
 Azure Container Apps Deployment
+
+Response format to Power App (plain text via Flow 1):
+
+  cost < $50:
+    STATUS: READY_FOR_DISPATCH
+    Auto-approved — total cost $XX.XX under $50 threshold.
+    Teams confirmation will be sent by Flow 2.
+    [full summary below]
+
+  cost >= $50:
+    STATUS: PENDING MANAGER APPROVAL
+    Waiting for manager — total cost $XX.XX exceeds $50 threshold.
+    Flow 2 has sent manager approval request. Rep will receive Teams update.
+    [full summary below]
 ================================================================
 """
 
@@ -15,6 +29,8 @@ from dotenv import load_dotenv
 from orchestrator import run_workflow
 
 load_dotenv()
+
+APPROVAL_THRESHOLD_USD = 50.00
 
 app = FastAPI(
     title="Zurn Elkay Smart Service Agent API",
@@ -34,19 +50,64 @@ class ServiceRequest(BaseModel):
     message: str
 
 
+def _safe(value, fallback="N/A") -> str:
+    """Return value if it's a non-empty, non-None, non-'N/A' string, else fallback."""
+    if value and str(value).strip().upper() not in ("N/A", "NONE", "UNKNOWN", ""):
+        return str(value).strip()
+    return fallback
+
+
 def _format_as_text(result: dict) -> str:
+    """
+    Format the agent result as plain text for Power App display.
+
+    The status line is determined by the approval_decision:
+      - auto_approved            → STATUS: READY_FOR_DISPATCH
+      - pending_manager_approval → STATUS: PENDING MANAGER APPROVAL
+
+    Teams notifications and manager emails are handled by Flow 2,
+    NOT by this response. This is purely for the Power App UI display.
+    """
     next_steps = result.get("next_steps", [])
     if isinstance(next_steps, list):
         steps_text = "\n".join(f"  {i}. {s}" for i, s in enumerate(next_steps, 1))
     else:
         steps_text = str(next_steps)
 
+    approval_decision = result.get("_approval_decision", "auto_approved")
+    total_cost = result.get("_total_cost", 0.0)
+
+    priority      = _safe(result.get("priority"), "medium").upper()
+    customer_name = _safe(result.get("customer_name"), "Unknown Customer")
+    customer_loc  = _safe(result.get("customer_location"), "Unknown Location")
+    case_id       = _safe(result.get("case_id"), "N/A")
+    case_status   = _safe(result.get("case_status"), "pending").replace("_", " ").upper()
+
+    # Power App status line — matches what Flow 2 also reads from SQL
+    if approval_decision == "auto_approved":
+        status_line = "STATUS: READY_FOR_DISPATCH"
+        approval_line = (
+            f"Auto-approved — total cost ${total_cost:.2f} is under "
+            f"${APPROVAL_THRESHOLD_USD:.0f} threshold.\n"
+            f"Teams confirmation will be sent to rep by Flow 2."
+        )
+    else:
+        status_line = "STATUS: PENDING MANAGER APPROVAL"
+        approval_line = (
+            f"Waiting for manager approval — total cost ${total_cost:.2f} exceeds "
+            f"${APPROVAL_THRESHOLD_USD:.0f} threshold.\n"
+            f"Flow 2 has sent manager approval request. "
+            f"Rep will receive Teams notification once approved."
+        )
+
     return (
-        f"CASE ID: {result.get('case_id', 'N/A')}\n"
-        f"STATUS: {result.get('case_status', 'N/A').upper()}\n"
-        f"PRIORITY: {result.get('priority', 'N/A').upper()}\n"
-        f"CUSTOMER: {result.get('customer_name', 'N/A')}\n"
-        f"LOCATION: {result.get('customer_location', 'N/A')}\n"
+        f"CASE ID: {case_id}\n"
+        f"{status_line}\n"
+        f"CASE STATUS: {case_status}\n"
+        f"PRIORITY: {priority}\n"
+        f"CUSTOMER: {customer_name}\n"
+        f"LOCATION: {customer_loc}\n"
+        f"\n{approval_line}\n"
         f"\n{'='*50}\n"
         f"SUMMARY\n{'='*50}\n"
         f"{result.get('summary_text', 'No summary available.')}\n"

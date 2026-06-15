@@ -4,9 +4,18 @@ AGENT 06 - APPROVAL AGENT
 AGENT 07 - COMMUNICATION AGENT
 Microsoft Agent Framework + Azure OpenAI (Credential Auth via DefaultAzureCredential)
 
-FIX: Approval respects $150 auto-approve threshold.
-     Communication includes secondary parts, confidence levels,
-     detailed reset steps, and outputs clean prose.
+FIX SUMMARY (aligned with Power App + Flow 2 architecture):
+  - Agent NO LONGER sends Teams notifications or emails to manager.
+    ALL notifications (Teams to rep, approval email to manager) are
+    handled EXCLUSIVELY by Flow 2 (triggered by Azure SQL INSERT/UPDATE).
+  - Agent 06 only determines approval_decision (auto_approved / pending_manager_approval)
+    and records it on the case record. Flow 2 reads the SQL record and acts.
+  - Agent 07 only builds the plain-text summary returned to Power App via Flow 1.
+    It does NOT post to any webhook.
+  - APPROVAL_THRESHOLD_USD is $50 (consistent with orchestrator and Power App spec).
+  - Plain text returned to Power App:
+      cost < $50  → "STATUS: READY_FOR_DISPATCH\nAuto-approved..."
+      cost >= $50 → "STATUS: PENDING MANAGER APPROVAL\nWaiting for manager..."
 ================================================================
 """
 
@@ -25,38 +34,17 @@ from .client import get_client
 
 load_dotenv(override=False)
 
-APPROVAL_FLOW_URL = os.getenv("APPROVAL_FLOW_URL", "")
-TEAMS_WEBHOOK_URL = os.getenv("TEAMS_WEBHOOK_URL", "")
-APPROVAL_THRESHOLD_USD = 150.00
+# Flow 2 owns ALL notifications. These URLs are used by Flow 2, NOT by agents.
+# Agents must NOT use TEAMS_WEBHOOK_URL or APPROVAL_FLOW_URL directly.
+APPROVAL_THRESHOLD_USD = 50.00  # Consistent with orchestrator.py
 
 
 # ================================================================
 # AGENT 06 - APPROVAL
 # ================================================================
 
-def _call_power_automate(payload):
-    if not APPROVAL_FLOW_URL:
-        return {
-            "decision": "approved",
-            "decided_by": "Mock Manager (demo mode)",
-            "comments": "Auto-approved - set APPROVAL_FLOW_URL in .env for real Teams approval.",
-            "mock": True,
-        }
-    try:
-        body = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            url=APPROVAL_FLOW_URL, data=body,
-            headers={"Content-Type": "application/json"}, method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            raw = resp.read().decode("utf-8")
-            return json.loads(raw) if raw else {}
-    except urllib.error.URLError as e:
-        return {"decision": "pending", "decided_by": "system", "comments": f"Power Automate call failed: {e}"}
-
-
 @tool(approval_mode="never_require")
-def trigger_approval_flow(
+def determine_approval_status(
     case_id: Annotated[str, Field(description="Case identifier")],
     action: Annotated[str, Field(description="trigger | skip")],
     approval_reasons: Annotated[str, Field(description="Comma-separated reasons or none")],
@@ -67,43 +55,62 @@ def trigger_approval_flow(
     part_name: Annotated[str, Field(description="Recommended part or unknown")],
     unit_price_usd: Annotated[str, Field(description="Part cost as string")],
 ) -> str:
-    """Trigger Power Automate approval flow or skip if not required."""
+    """
+    Determine approval status for the case record.
+    
+    IMPORTANT: This tool does NOT send any Teams messages, emails, or
+    call any external flow. All notifications (Teams to rep, email to manager)
+    are handled by Flow 2 which reads the SQL record. This tool only returns
+    the approval decision that gets saved to the case record in Azure SQL.
+    Flow 2 reads the 'approval_decision' field from SQL to decide what to do.
+    """
     timestamp = datetime.now(timezone.utc).isoformat()
     reasons_list = [r.strip() for r in approval_reasons.split(",") if r.strip() and r.lower() != "none"]
 
     if str(action).lower() == "skip":
         return json.dumps({
             "case_id": case_id,
-            "trigger_sent": False,
             "approval_decision": "auto_approved",
             "decided_by": "system",
             "decided_at": timestamp,
-            "comments": f"Auto-approved by system. Part cost under ${APPROVAL_THRESHOLD_USD:.0f} threshold. No manager approval needed.",
+            "comments": (
+                f"Auto-approved by system. Part cost under "
+                f"${APPROVAL_THRESHOLD_USD:.0f} threshold. "
+                f"No manager approval needed. "
+                f"Flow 2 will send Teams notification to service rep."
+            ),
             "approval_reasons": [],
+            # Flow 2 reads this field from SQL and sends Teams notification to rep
+            "flow2_action": "send_rep_notification",
         })
 
+    # cost >= threshold: record as pending — Flow 2 reads this and emails manager
     try:
         price = float(unit_price_usd)
     except (ValueError, TypeError):
         price = 0.0
 
-    pa_payload = {
-        "case_id": case_id, "priority": priority,
-        "customer_name": customer_name, "product_category": product_category,
-        "issue_summary": issue_summary, "part_name": part_name,
-        "unit_price_usd": price, "approval_reasons": reasons_list,
-        "requested_at": timestamp,
-    }
-    pa_response = _call_power_automate(pa_payload)
     return json.dumps({
         "case_id": case_id,
-        "trigger_sent": True,
-        "approval_decision": pa_response.get("decision", "pending"),
-        "decided_by": pa_response.get("decided_by", "unknown"),
+        "approval_decision": "pending_manager_approval",
+        "decided_by": "pending",
         "decided_at": timestamp,
-        "comments": pa_response.get("comments", ""),
+        "comments": (
+            f"Pending manager approval. Part cost ${price:.2f} exceeds "
+            f"${APPROVAL_THRESHOLD_USD:.0f} threshold. "
+            f"Flow 2 will email manager with approval link. "
+            f"Once manager approves/rejects in Teams, Flow 2 updates SQL "
+            f"and sends Teams notification to service rep."
+        ),
         "approval_reasons": reasons_list,
-        "mock_mode": pa_response.get("mock", False),
+        "part_name": part_name,
+        "unit_price_usd": price,
+        "priority": priority,
+        "customer_name": customer_name,
+        "product_category": product_category,
+        "issue_summary": issue_summary,
+        # Flow 2 reads this field from SQL and sends manager approval request
+        "flow2_action": "send_manager_approval_request",
     })
 
 
@@ -113,20 +120,27 @@ def create_approval_agent():
         name="ZurnElkay-ApprovalAgent",
         instructions=f"""
 You are the Approval Agent for Zurn Elkay Smart Service.
-Always call trigger_approval_flow. Never reply in plain text.
+Always call determine_approval_status. Never reply in plain text.
+
+CRITICAL ARCHITECTURE NOTE:
+  You do NOT send any Teams messages, emails, or call any external URLs.
+  Your ONLY job is to determine the approval_decision status.
+  ALL notifications are handled by Flow 2 (Power Automate), which is
+  triggered by the Azure SQL INSERT. Flow 2 reads the case record from SQL
+  and decides whether to send a Teams notification (auto_approved) or
+  send a manager approval email (pending_manager_approval).
 
 APPROVAL THRESHOLD RULES:
-  Part cost $0 - ${APPROVAL_THRESHOLD_USD:.0f}   → action = "skip" (auto-approved by system, no manager needed)
-  Part cost ${APPROVAL_THRESHOLD_USD:.0f} - $500  → action = "trigger" (manager approval)
-  Part cost $500+       → action = "trigger" (director approval)
+  Part cost $0 - ${APPROVAL_THRESHOLD_USD:.0f}   → action = "skip" (auto_approved, Flow 2 notifies rep)
+  Part cost ${APPROVAL_THRESHOLD_USD:.0f}+        → action = "trigger" (pending_manager_approval, Flow 2 emails manager)
 
 If approval_required from the case record is false → action = "skip"
 If approval_required from the case record is true AND cost >= ${APPROVAL_THRESHOLD_USD:.0f} → action = "trigger"
-If approval_required from the case record is true BUT cost < ${APPROVAL_THRESHOLD_USD:.0f} → action = "skip" (override — cost threshold wins)
+If approval_required from the case record is true BUT cost < ${APPROVAL_THRESHOLD_USD:.0f} → action = "skip" (cost threshold wins)
 
 IMPORTANT: Your final response must be ONLY the JSON returned by the tool. No other text.
 """,
-        tools=[trigger_approval_flow],
+        tools=[determine_approval_status],
     )
 
 
@@ -144,7 +158,7 @@ async def run_approval_agent(agent, case_record, parts_result=None):
         secondary_cost = 0.0
     total_cost = primary_cost + secondary_cost
 
-    # Cost-based approval override
+    # Cost-based approval override — $50 threshold
     approval_required = case_record.get("approval_required", False)
     if total_cost < APPROVAL_THRESHOLD_USD:
         approval_required = False  # Auto-approve under threshold regardless
@@ -167,7 +181,9 @@ async def run_approval_agent(agent, case_record, parts_result=None):
         f"Action required: {action}\n"
         f"Note: Total cost ${total_cost:.2f} is {'UNDER' if total_cost < APPROVAL_THRESHOLD_USD else 'OVER'} "
         f"the ${APPROVAL_THRESHOLD_USD:.0f} auto-approve threshold.\n"
-        f"Call trigger_approval_flow now."
+        f"REMINDER: Do NOT send any Teams messages or call any external URLs. "
+        f"Only call determine_approval_status to record the decision.\n"
+        f"Call determine_approval_status now."
     )
     response = await agent.run(msg)
     raw = response.text.strip() if hasattr(response, 'text') else str(response).strip()
@@ -180,43 +196,42 @@ async def run_approval_agent(agent, case_record, parts_result=None):
             raw = raw.strip()
         result = json.loads(raw)
     except (json.JSONDecodeError, IndexError):
-        print(f"  WARNING: ApprovalAgent returned non-JSON")
+        print(f"  WARNING: ApprovalAgent returned non-JSON, building fallback")
         result = {
             "case_id": case_record.get("case_id", "unknown"),
-            "trigger_sent": False,
-            "approval_decision": "auto_approved",
-            "decided_by": "system",
-            "comments": f"Auto-approved. Part cost ${total_cost:.2f} under ${APPROVAL_THRESHOLD_USD:.0f} threshold.",
+            "approval_decision": "auto_approved" if total_cost < APPROVAL_THRESHOLD_USD else "pending_manager_approval",
+            "decided_by": "system" if total_cost < APPROVAL_THRESHOLD_USD else "pending",
+            "comments": (
+                f"Auto-approved. Part cost ${total_cost:.2f} under ${APPROVAL_THRESHOLD_USD:.0f} threshold. "
+                f"Flow 2 will send Teams notification to rep."
+            ) if total_cost < APPROVAL_THRESHOLD_USD else (
+                f"Pending manager approval. Part cost ${total_cost:.2f} exceeds "
+                f"${APPROVAL_THRESHOLD_USD:.0f} threshold. Flow 2 will email manager."
+            ),
+            "flow2_action": (
+                "send_rep_notification" if total_cost < APPROVAL_THRESHOLD_USD
+                else "send_manager_approval_request"
+            ),
         }
 
     print(f"  ApprovalAgent -> {result.get('approval_decision', '?').upper()} "
-          f"by {result.get('decided_by', '?')}")
+          f"(Flow 2 will handle notifications)")
     return result
 
 
 # ================================================================
 # AGENT 07 - COMMUNICATION
 # ================================================================
-
-def _send_teams(summary, case_id, priority):
-    if not TEAMS_WEBHOOK_URL:
-        return False
-    colors = {"critical": "FF0000", "high": "FF6600", "medium": "FFA500", "low": "00AA00"}
-    payload = {
-        "@type": "MessageCard", "@context": "https://schema.org/extensions",
-        "themeColor": colors.get(priority.lower(), "0078D7"),
-        "summary": f"Zurn Elkay Case {case_id}",
-        "sections": [{"activityTitle": f"Zurn Elkay Service - {case_id}",
-                      "activitySubtitle": f"Priority: {priority.upper()}", "text": summary}],
-    }
-    try:
-        body = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(url=TEAMS_WEBHOOK_URL, data=body,
-                                     headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=15):
-            return True
-    except urllib.error.URLError:
-        return False
+# NOTE: _send_teams() is INTENTIONALLY REMOVED.
+# Flow 2 (Power Automate) handles ALL Teams notifications:
+#   - auto_approved  → Flow 2 sends Teams notification to service rep
+#   - pending        → Flow 2 sends approval request email to manager
+#                   → Manager approves → Flow 2 updates SQL
+#                   → SQL UPDATE triggers Flow 2 again
+#                   → Flow 2 sends Teams "Approved!" notification to rep
+#
+# This agent only builds the plain-text summary that Flow 1 returns
+# to the Power App for the service rep to see immediately.
 
 
 @tool(approval_mode="never_require")
@@ -232,10 +247,17 @@ def send_case_summary(
     next_steps: Annotated[str, Field(description="Pipe-separated next steps")],
     case_status: Annotated[str, Field(description="Final case status")],
 ) -> str:
-    """Deliver the final case summary to Teams and the Power App."""
+    """
+    Build the final case summary returned to Power App via Flow 1.
+    
+    IMPORTANT: This tool does NOT send any Teams webhooks or emails.
+    ALL notifications are handled exclusively by Flow 2 (Power Automate).
+    This tool only packages the data for the Power App display response.
+    """
     timestamp = datetime.now(timezone.utc).isoformat()
     steps_list = [s.strip() for s in next_steps.split("|") if s.strip()]
-    teams_sent = _send_teams(summary_text, case_id, priority)
+
+    # teams_sent is always False — Flow 2 is responsible for all Teams messages
     return json.dumps({
         "case_id": case_id,
         "summary_text": summary_text,
@@ -247,8 +269,9 @@ def send_case_summary(
         "priority": priority,
         "customer_name": customer_name,
         "customer_location": customer_location,
-        "teams_sent": teams_sent,
+        "teams_sent": False,  # Always False — Flow 2 handles all Teams notifications
         "generated_at": timestamp,
+        "note": "Teams notifications and manager emails are handled by Flow 2 (triggered by SQL INSERT/UPDATE).",
     })
 
 
@@ -260,39 +283,43 @@ def create_communication_agent():
 You are the Communication Agent for Zurn Elkay Smart Service.
 Always call send_case_summary with a REAL concise summary. Never use placeholder text.
 
-RULES FOR summary_text (MUST be plain readable English — NO JSON, NO code, NO markdown):
-  - Write EXACTLY 3 short paragraphs. Each paragraph 2-3 sentences max.
-  - Paragraph 1: Issue reported — customer name, product, location, symptoms, install/purchase date if known.
-  - Paragraph 2: Diagnosis + parts — root cause, confidence level with percentage (e.g. "95% confidence for red filter light, 70% for low water flow"),
-    primary part name, part number, price, AND secondary part if one exists (e.g. "Additionally, the inlet strainer ZE-STR-100 ($8.00) should be inspected as a secondary cause of low water flow").
-    State warranty status clearly — if the part is a consumable, say "Filter cartridge 51300C is a consumable item and is not covered under warranty."
-  - Paragraph 3: Action — approval status (e.g. "Auto-approved by system as total cost is under $150"), case ID, what happens next, timeline.
-  - Be direct. No filler words. No "it is worth noting". No "moving forward".
-  - Always include part numbers and prices.
-  - Always include confidence percentages.
-  - Always mention secondary part if one was identified.
-  - Always state consumable/warranty status clearly.
+CRITICAL ARCHITECTURE NOTE:
+  You do NOT send Teams messages, webhooks, or emails.
+  Your ONLY job is to build the plain-text summary returned to the Power App.
+  ALL notifications (Teams to rep, manager approval emails) are handled by
+  Flow 2 (Power Automate) which is triggered by the Azure SQL record.
+
+RULES FOR summary_text (plain English only — NO JSON, NO markdown, NO code):
+  - EXACTLY 3 sentences. Hard limit: 80 words total.
+  - Sentence 1 (Who/What/Where): Customer name, location, product model+serial, symptom, install date.
+    Example: "James Wilson (Riverside Office Fl 3) reports loud compressor rattle on EZS8L serial EZS8L-2023-77412, installed June 2023."
+  - Sentence 2 (Diagnosis): Root cause, top confidence %, primary part number+price, secondary part if any, warranty status.
+    Example: "80% likely loose isolation grommets — replace ZE-GRM-100 ($12.00, warranty covered); inspect ZE-FAN-200 ($42.00) as secondary."
+  - Sentence 3 (Status): Approval result + case ID only. Nothing else.
+    If auto_approved:  "Auto-approved ($XX.XX under $50) — Case CASE-XXXXXX ready for dispatch."
+    If pending:        "Pending manager approval ($XX.XX over $50) — Case CASE-XXXXXX awaiting Teams response."
+  - NO filler phrases: no "it is worth noting", "moving forward", "will be executed", "operational distractions", "causing concern", "in the vicinity".
+  - Do NOT repeat information already in warranty_outcome, parts_outcome, or approval_outcome.
 
 RULES FOR next_steps:
-  - Exactly 3 to 5 steps separated by | pipe only
-  - Each step must be specific and actionable with part numbers and prices where relevant
-  - Include detailed reset/test procedures (e.g. "Press and hold reset button for 5 seconds" not just "reset counter")
-  - Include secondary part inspection if applicable
-  - Example: "Replace WaterSentry Plus filter cartridge 51300C ($45.00) | Press and hold reset button for 5 seconds to reset filter counter | Run water for 3 minutes to flush carbon fines | Inspect inlet strainer ZE-STR-100 ($8.00) for debris | Verify water flow returns above 0.5 GPM and close case"
+  - Exactly 3 to 5 steps, pipe-separated only.
+  - Each step: specific action + part number + price where relevant. Max 12 words per step.
+  - Example: "Replace ZE-GRM-100 grommets ($12.00) | Inspect ZE-FAN-200 fan blade ($42.00) | Verify noise eliminated | Close case"
 
 RULES FOR warranty_outcome:
-  - ONE sentence, factual, include numbers.
-  - If consumable: "Filter cartridge 51300C is a consumable item — not covered under warranty. Customer pays $45.00."
-  - If eligible: state what is covered and warranty period.
+  - ONE sentence, factual, include part number and cost.
+  - Consumable: "Part ZE-XXX is consumable — not covered. Customer pays $XX.XX."
+  - Eligible: "ZE-XXX covered under 5-year mechanical warranty."
+  - Not covered: "ZE-XXX not covered — out of warranty. Customer pays $XX.XX."
 
 RULES FOR parts_outcome:
-  - ONE sentence covering BOTH primary and secondary parts.
-  - Example: "Primary: WaterSentry Plus Filter Cartridge 51300C ($45.00, in stock). Secondary: Inlet Strainer ZE-STR-100 ($8.00) recommended for low water flow inspection."
+  - ONE sentence, both parts, numbers and prices.
+  - Example: "Primary: ZE-GRM-100 ($12.00, in stock). Secondary: ZE-FAN-200 ($42.00, in stock)."
 
 RULES FOR approval_outcome:
-  - ONE sentence, factual.
-  - If auto-approved: "Auto-approved by system — total part cost $XX.XX is under $150 threshold. No manager approval required."
-  - If manager approved: state who approved and when.
+  - ONE sentence only.
+  - Auto-approved: "Auto-approved — $XX.XX under $50 threshold."
+  - Pending: "Pending manager approval — $XX.XX exceeds $50 threshold."
 
 IMPORTANT: Your final response must be ONLY the JSON returned by the tool. No other text.
 """,
@@ -350,18 +377,22 @@ PARTS (SECONDARY):
 
 APPROVAL:
   required     : {sar.get('approval_required', False)}
-  decision     : {ar.get('approval_decision', 'not required')}
+  decision     : {ar.get('approval_decision', 'auto_approved')}
   decided_by   : {ar.get('decided_by', 'system')}
   comments     : {ar.get('comments', '')}
+  flow2_action : {ar.get('flow2_action', 'send_rep_notification')}
 
 IMPORTANT INSTRUCTIONS:
   - The summary_text MUST be plain readable English paragraphs. NO JSON. NO code blocks.
   - If is_consumable is true, the warranty does NOT cover the part. State this clearly.
   - Include the confidence percentages (confidence_pct) in paragraph 2.
   - Include the secondary part in paragraph 2 and in next_steps if one exists.
-  - If approval_decision is auto_approved, say "Auto-approved by system" not "Approved by Mock Manager".
+  - If approval_decision is auto_approved, say "Auto-approved by system — total cost under $50 threshold. Teams notification will be sent to rep via Flow 2."
+  - If approval_decision is pending_manager_approval, say "Pending manager approval — manager notified via Flow 2. Rep will receive Teams update once approved."
+  - NEVER mention sending Teams messages yourself. Flow 2 handles all notifications.
   - Include detailed troubleshooting steps in next_steps (button hold durations, flush times, test procedures).
 
+REMINDER: Do NOT send any Teams webhooks. Only call send_case_summary.
 Call send_case_summary now. Plain English only. No agent names. No JSON in summary_text.
 """
     response = await agent.run(msg)
@@ -403,30 +434,26 @@ Call send_case_summary now. Plain English only. No agent names. No JSON in summa
         decided_by = ar.get("decided_by", "system")
         total_cost = float(part_price or 0) + float(sec_price or 0)
 
-        # Build paragraph 1
-        p1 = (f"{customer} reported {symptoms} on {product} (serial: {serial}) "
-              f"located at {location}. {issue}.")
+        # Sentence 1: Who/What/Where (under 25 words)
+        conf_str = f" ({confidence_pct})" if confidence_pct else ""
+        s1 = f"{customer} ({location}) reports {symptoms or issue} on {product} serial {serial}, installed {intake_result.get('install_date', 'date unknown')}."
 
-        # Build paragraph 2
-        p2 = f"Diagnosis: {likely_cause}."
-        if confidence_pct:
-            p2 += f" Confidence: {confidence_pct}."
-        p2 += f" Recommended part: {part_name} ({part_num}) at ${part_price}, {in_stock}."
-        if is_consumable:
-            p2 += f" {part_num} is a consumable item and is not covered under warranty."
-        elif warranty_status == "eligible":
-            p2 += f" Part is covered under warranty."
+        # Sentence 2: Diagnosis + parts (under 30 words)
+        warranty_tag = "consumable — not covered" if is_consumable else ("warranty covered" if warranty_status == "eligible" else "check warranty")
+        s2 = f"{confidence_pct or confidence} likely {likely_cause} — replace {part_num} (${part_price}, {warranty_tag})"
         if sec_part and sec_num:
-            p2 += f" Secondary: {sec_part} ({sec_num}) at ${sec_price} should also be inspected."
-
-        # Build paragraph 3
-        if approval_decision == "auto_approved":
-            p3 = f"Auto-approved by system — total cost ${total_cost:.2f} is under $150 threshold."
+            s2 += f"; inspect {sec_num} (${sec_price}) as secondary."
         else:
-            p3 = f"Approval: {approval_decision} by {decided_by}."
-        p3 += f" Case {sar.get('case_id', 'unknown')} is {sar.get('case_status', 'pending').replace('_', ' ')}."
+            s2 += "."
 
-        summary = f"{p1}\n\n{p2}\n\n{p3}"
+        # Sentence 3: Approval + case ID only
+        case_id_str = sar.get("case_id", "unknown")
+        if approval_decision == "auto_approved":
+            s3 = f"Auto-approved (${total_cost:.2f} under ${APPROVAL_THRESHOLD_USD:.0f}) — Case {case_id_str} ready for dispatch."
+        else:
+            s3 = f"Pending manager approval (${total_cost:.2f} over ${APPROVAL_THRESHOLD_USD:.0f}) — Case {case_id_str} awaiting Teams response."
+
+        summary = f"{s1} {s2} {s3}"
 
         # Build warranty outcome
         if is_consumable:
@@ -441,11 +468,20 @@ Call send_case_summary now. Plain English only. No agent names. No JSON in summa
         if sec_part and sec_num:
             p_outcome += f" Secondary: {sec_part} {sec_num} (${sec_price})."
 
-        # Build approval outcome
+        # Build approval outcome — reference Flow 2 explicitly
         if approval_decision == "auto_approved":
-            a_outcome = f"Auto-approved by system — total cost ${total_cost:.2f} under $150 threshold. No manager needed."
+            a_outcome = (
+                f"Auto-approved by system — total cost ${total_cost:.2f} under "
+                f"${APPROVAL_THRESHOLD_USD:.0f} threshold. "
+                f"Flow 2 will send Teams notification to rep."
+            )
         else:
-            a_outcome = f"{approval_decision} by {decided_by}."
+            a_outcome = (
+                f"Pending manager approval — total cost ${total_cost:.2f} exceeds "
+                f"${APPROVAL_THRESHOLD_USD:.0f}. "
+                f"Flow 2 has sent manager approval request. "
+                f"Rep will receive Teams update once approved."
+            )
 
         # Build next steps from troubleshooting data
         steps = []
@@ -471,9 +507,54 @@ Call send_case_summary now. Plain English only. No agent names. No JSON in summa
             "priority": intake_result.get("priority", "medium"),
             "customer_name": customer,
             "customer_location": location,
-            "teams_sent": False,
+            "teams_sent": False,  # Always False — Flow 2 handles Teams
             "generated_at": datetime.now(timezone.utc).isoformat(),
+            "note": "Teams notifications handled by Flow 2 (triggered by SQL INSERT/UPDATE).",
         }
 
-    print(f"  CommunicationAgent -> Summary generated | Teams: {result.get('teams_sent', False)}")
+    # ----------------------------------------------------------------
+    # GUARANTEED FIELD STAMP
+    # Always overwrite these fields from intake_result — the authoritative
+    # source. The agent may return None / empty for these if its tool call
+    # JSON was partially parsed, or the framework returned tool-call args
+    # instead of tool return value. intake_result is always populated by
+    # Agent 1 and must be trusted over whatever Agent 7 echoed back.
+    # ----------------------------------------------------------------
+    result["priority"] = (
+        intake_result.get("priority")
+        or intake_result.get("urgency")
+        or case_record.get("priority")
+        or "medium"
+    )
+    result["customer_name"] = (
+        intake_result.get("customer_name")
+        or intake_result.get("customer")
+        or case_record.get("customer_name")
+        or "Unknown Customer"
+    )
+    result["customer_location"] = (
+        intake_result.get("customer_location")
+        or intake_result.get("location")
+        or case_record.get("customer_location")
+        or "Unknown Location"
+    )
+    result["case_id"] = (
+        result.get("case_id")
+        or case_record.get("case_id")
+        or "unknown"
+    )
+    result["case_status"] = (
+        result.get("case_status")
+        or case_record.get("case_status")
+        or "pending"
+    )
+    # Ensure teams_sent is always False — this agent never sends Teams
+    result["teams_sent"] = False
+
+    print(
+        f"  CommunicationAgent -> Summary generated | "
+        f"Customer: {result['customer_name']} | "
+        f"Priority: {result['priority']} | "
+        f"Teams notifications: handled by Flow 2"
+    )
     return result
