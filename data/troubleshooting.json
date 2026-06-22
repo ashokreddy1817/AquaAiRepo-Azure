@@ -1,0 +1,299 @@
+{
+  "led_blink_codes": {
+    "led_blinking_1x": {
+      "symptom_key": "led_blinking_1x",
+      "description": "1 red blink every 2 seconds",
+      "diagnosis": "Low battery",
+      "confidence_pct": "95%",
+      "action": "Replace 4x AA lithium batteries (ZE-SEN-BATT-AA, $12.00). Allow 30-second calibration period after install with sensing zone clear.",
+      "primary_part_number": "ZE-SEN-BATT-AA",
+      "primary_part_price": 12.00,
+      "is_consumable": true,
+      "applies_to": ["flush_valve", "sensor_faucet"]
+    },
+    "led_blinking_2x": {
+      "symptom_key": "led_blinking_2x",
+      "description": "2 red blinks every 2 seconds",
+      "diagnosis": "Solenoid error",
+      "confidence_pct": "95%",
+      "action": "For 6200-series: replace ZE-SOL-6200 ($52.00). For 6000-series: replace ZE-SOL-6000 ($48.00). Turn off control stop, remove solenoid, inspect plunger for debris, clean or replace.",
+      "primary_part_number_6200": "ZE-SOL-6200",
+      "primary_part_price_6200": 52.00,
+      "primary_part_number_6000": "ZE-SOL-6000",
+      "primary_part_price_6000": 48.00,
+      "is_consumable": false,
+      "applies_to": ["flush_valve"]
+    },
+    "led_blinking_3x": {
+      "symptom_key": "led_blinking_3x",
+      "description": "3 red blinks every 2 seconds",
+      "diagnosis": "Sensor calibration failure",
+      "confidence_pct": "90%",
+      "action": "Power-cycle the unit by disconnecting power for 30 seconds. If LED still blinks 3x, replace sensor control module: ZE-CTRL-6200 ($80.00) for 6200-series or ZE-CTRL-6000 ($75.00) for 6000-series.",
+      "primary_part_number_6200": "ZE-CTRL-6200",
+      "primary_part_price_6200": 80.00,
+      "primary_part_number_6000": "ZE-CTRL-6000",
+      "primary_part_price_6000": 75.00,
+      "is_consumable": false,
+      "applies_to": ["flush_valve"]
+    },
+    "led_continuous_red": {
+      "symptom_key": "led_continuous_red",
+      "description": "Continuous solid red LED",
+      "diagnosis": "System fault",
+      "confidence_pct": "90%",
+      "action": "Power-cycle by disconnecting for 30 seconds. Check wiring connections. Inspect solenoid and sensor module. If fault persists, replace solenoid first (ZE-SOL-6200 / ZE-SOL-6000), then sensor module.",
+      "primary_part_number_6200": "ZE-SOL-6200",
+      "primary_part_price_6200": 52.00,
+      "primary_part_number_6000": "ZE-SOL-6000",
+      "primary_part_price_6000": 48.00,
+      "is_consumable": false,
+      "applies_to": ["flush_valve"]
+    }
+  },
+  "symptom_guides": [
+    {
+      "symptom_title": "Flush Valve Continuous Running",
+      "product_category": "flush_valve",
+      "symptoms": ["continuous_running", "water_wont_shut_off"],
+      "likely_cause": "Debris in diaphragm bypass orifice or failed diaphragm allowing water to pass without closing",
+      "confidence_pct": "90%",
+      "troubleshooting_steps": [
+        "Turn off the control stop using a flathead screwdriver — rotate clockwise until water stops completely.",
+        "Remove the top cap by unscrewing the 4 screws.",
+        "Lift out the diaphragm assembly.",
+        "Inspect the diaphragm for cracks, warping, or embedded debris. Even a single grain of sand in the bypass orifice in the center causes continuous running.",
+        "Clean the diaphragm and bypass orifice thoroughly with warm water. Reinstall carefully if in good condition.",
+        "If diaphragm is damaged, replace with ZE-DIAPH-6200 ($32.00) for ZER6200 series or ZE-DIAPH-6000 ($28.00) for ZER6000 series.",
+        "For sensor models: also inspect and clean the solenoid plunger. Replace ZE-SOL-6200 ($52.00) or ZE-SOL-6000 ($48.00) if stuck or damaged.",
+        "Also inspect the control stop — if it fails to fully seat, replace with ZE-STOP-100 ($15.00).",
+        "Restore water supply. Test that flush cycle completes (1.0-1.6 GPF) and shuts off fully."
+      ],
+      "series_rule": "CRITICAL: Use ZE-DIAPH-6200 ($32.00) ONLY for ZER6200 series. Use ZE-DIAPH-6000 ($28.00) ONLY for ZER6000 series. Do NOT mix series parts.",
+      "primary_part": {
+        "note": "Match to serial number series",
+        "part_number_6200": "ZE-DIAPH-6200",
+        "part_name": "Diaphragm Repair Kit",
+        "price_6200": 32.00,
+        "part_number_6000": "ZE-DIAPH-6000",
+        "price_6000": 28.00,
+        "is_consumable": false
+      },
+      "secondary_part": {
+        "part_number": "ZE-STOP-100",
+        "part_name": "Control Stop Repair Kit",
+        "price": 15.00,
+        "is_consumable": false
+      }
+    },
+    {
+      "symptom_title": "Flush Valve Solenoid / Sensor Failure",
+      "product_category": "flush_valve",
+      "symptoms": ["led_blinking_2x", "sensor_not_activating", "no_water", "phantom_flushes"],
+      "likely_cause": "Solenoid plunger stuck, dirty, or failed — LED blinking 2x every 2 seconds is definitive solenoid error code",
+      "confidence_pct": "95%",
+      "troubleshooting_steps": [
+        "Count the LED blink pattern. 2 blinks every 2 seconds = definitive solenoid error (95% confidence).",
+        "Turn off the water supply control stop (flathead screwdriver, clockwise).",
+        "Inspect solenoid wiring connections for visible damage or loose connections.",
+        "If wiring is intact, remove the solenoid operator and inspect the plunger for debris.",
+        "Clean the solenoid plunger thoroughly and ensure it moves freely.",
+        "If cleaning does not restore function, replace solenoid: ZE-SOL-6200 ($52.00) for 6200 series, ZE-SOL-6000 ($48.00) for 6000 series.",
+        "If solenoid replacement does not resolve, consider sensor control module: ZE-CTRL-6200 ($80.00) or ZE-CTRL-6000 ($75.00).",
+        "Restore water supply. Verify sensor activates correctly and the flush cycle completes."
+      ],
+      "series_rule": "CRITICAL: Use ZE-SOL-6200 ($52.00) ONLY for ZER6200 series. Use ZE-SOL-6000 ($48.00) ONLY for ZER6000 series.",
+      "primary_part": {
+        "note": "Match to serial number series",
+        "part_number_6200": "ZE-SOL-6200",
+        "part_name": "Solenoid Operator Kit",
+        "price_6200": 52.00,
+        "part_number_6000": "ZE-SOL-6000",
+        "price_6000": 48.00,
+        "is_consumable": false
+      },
+      "secondary_part": {
+        "part_number_6200": "ZE-CTRL-6200",
+        "part_number_6000": "ZE-CTRL-6000",
+        "part_name": "Sensor Control Module",
+        "price_6200": 80.00,
+        "price_6000": 75.00,
+        "is_consumable": false
+      }
+    },
+    {
+      "symptom_title": "Bottle Filling Station Red Filter Light / Low Water Flow",
+      "product_category": "bottle_filling_station",
+      "symptoms": ["red_filter_light", "low_water_flow", "weak_stream"],
+      "likely_cause": "Filter cartridge at end of life (solid red = end-of-life; blinking red = 90% used). Low flow often resolves after filter replacement.",
+      "confidence_pct": "95%",
+      "troubleshooting_steps": [
+        "Verify the filter indicator light: solid red = end-of-life, blinking red = approaching end-of-life (90% used).",
+        "Remove the existing filter cartridge: turn the filter housing counterclockwise 1/4 turn and pull straight down.",
+        "Install the replacement filter 51300C (standard, $45.00) or 51600C (enhanced lead reduction, $65.00): push up and turn clockwise 1/4 turn until locked.",
+        "Reset the filter counter: hold the reset button on the electronics panel for 5 seconds until the indicator turns green.",
+        "Flush the new filter by running water for 3 minutes to clear carbon fines.",
+        "Measure inlet water pressure at the supply stop: ensure it is between 20-100 PSI.",
+        "Inspect the inlet strainer screen (ZE-STR-100, $8.00): remove the supply line fitting and clean the screen with a soft brush.",
+        "If red filter light persists after filter replacement and counter reset, replace the PCB control board (98536C, $120.00)."
+      ],
+      "series_rule": "Filter cartridges are CONSUMABLES — NOT covered under warranty. Customer pays full cost. Standard: 51300C ($45.00). Enhanced: 51600C ($65.00).",
+      "primary_part": {
+        "part_number": "51300C",
+        "part_name": "WaterSentry Plus Filter Cartridge (3,000 gal)",
+        "price": 45.00,
+        "is_consumable": true
+      },
+      "secondary_part": {
+        "part_number": "ZE-STR-100",
+        "part_name": "Inlet Strainer Screen (5-pack)",
+        "price": 8.00,
+        "is_consumable": true
+      }
+    },
+    {
+      "symptom_title": "Drinking Fountain Compressor Noise / Rattle / Vibration",
+      "product_category": "drinking_fountain",
+      "symptoms": ["compressor_noise"],
+      "likely_cause": "Cracked or deteriorated rubber isolation grommets on compressor (80% probability). Condenser fan contact or dust (15%).",
+      "confidence_pct": "80%",
+      "troubleshooting_steps": [
+        "Remove the lower front access panel to identify the noise source (compressor, fan, or plumbing).",
+        "For compressor area noise: inspect the mounting bolts — tighten if loose.",
+        "Inspect the rubber isolation grommets on the compressor. Replace with ZE-GRM-100 ($12.00) if cracked or deteriorated.",
+        "For fan noise: clean dust from condenser fan blade and motor. Ensure fan blade spins freely without contact with the shroud.",
+        "If refrigerant lines vibrate against the cabinet, add foam insulation pad between tube and metal surface.",
+        "If supply water pressure exceeds 80 PSI (causing water hammer), install a pressure-reducing valve.",
+        "If noise persists after grommet replacement, inspect condenser fan motor assembly ZE-FAN-200 ($42.00)."
+      ],
+      "series_rule": "Parts are universal (no series distinction for drinking fountains).",
+      "primary_part": {
+        "part_number": "ZE-GRM-100",
+        "part_name": "Compressor Isolation Grommet Set (4 pcs)",
+        "price": 12.00,
+        "is_consumable": false
+      },
+      "secondary_part": {
+        "part_number": "ZE-FAN-200",
+        "part_name": "Condenser Fan Motor Assembly",
+        "price": 42.00,
+        "is_consumable": false
+      }
+    },
+    {
+      "symptom_title": "Drinking Fountain Water Not Cold / Temperature Issue",
+      "product_category": "drinking_fountain",
+      "symptoms": ["water_not_cold"],
+      "likely_cause": "Thermostat setting incorrect or thermostat failure. Secondary cause: refrigerant control valve failure.",
+      "confidence_pct": "80%",
+      "troubleshooting_steps": [
+        "Verify thermostat setting — ensure it is correctly adjusted for desired water temperature.",
+        "If thermostat setting is correct but water remains warm, replace the thermostat ZE-THR-100 ($38.00).",
+        "Check for refrigerant leaks (reduced cooling capacity may indicate low refrigerant charge).",
+        "If thermostat replacement does not restore cold water, inspect refrigerant control valve ZE-RCV-100 ($85.00).",
+        "Ensure condenser is not blocked — clean dust from condenser coils and fan.",
+        "Check ambient temperature — units may perform poorly in rooms above 90°F."
+      ],
+      "series_rule": "Parts are universal (no series distinction for drinking fountains).",
+      "primary_part": {
+        "part_number": "ZE-THR-100",
+        "part_name": "Thermostat",
+        "price": 38.00,
+        "is_consumable": false
+      },
+      "secondary_part": {
+        "part_number": "ZE-RCV-100",
+        "part_name": "Refrigerant Control Valve",
+        "price": 85.00,
+        "is_consumable": false
+      }
+    },
+    {
+      "symptom_title": "Drinking Fountain Continuous Running",
+      "product_category": "drinking_fountain",
+      "symptoms": ["continuous_running", "water_wont_shut_off"],
+      "likely_cause": "Failed internal spring-return mechanism in push-button valve cartridge",
+      "confidence_pct": "85%",
+      "troubleshooting_steps": [
+        "Identify unit type: push-button or sensor-activated.",
+        "For push-button: replace the push-button valve cartridge ZE-CART-2100 ($35.00) — spring-return mechanism has failed.",
+        "For sensor-activated: power-cycle the unit by disconnecting power for 30 seconds.",
+        "If power-cycle does not stop running, check and clean solenoid valve for debris.",
+        "If solenoid cleaning fails, replace solenoid valve.",
+        "Inspect compressor isolation grommets ZE-GRM-100 ($12.00) if vibration/rattle accompanies running issue.",
+        "Check supply water pressure — install pressure-reducing valve if pressure exceeds 80 PSI."
+      ],
+      "series_rule": "Parts are universal (no series distinction for drinking fountains).",
+      "primary_part": {
+        "part_number": "ZE-CART-2100",
+        "part_name": "Push-button Valve Cartridge",
+        "price": 35.00,
+        "is_consumable": false
+      },
+      "secondary_part": {
+        "part_number": "ZE-GRM-100",
+        "part_name": "Compressor Isolation Grommet Set (4 pcs)",
+        "price": 12.00,
+        "is_consumable": false
+      }
+    },
+    {
+      "symptom_title": "Sensor Faucet Not Activating",
+      "product_category": "sensor_faucet",
+      "symptoms": ["sensor_not_activating", "no_water", "led_blinking_1x"],
+      "likely_cause": "Low or dead batteries (80% probability). Secondary: solenoid failure.",
+      "confidence_pct": "80%",
+      "battery_rule": "If customer already replaced batteries → RULED OUT. Move directly to solenoid (ZE-AQ-SOL-100, $65.00).",
+      "troubleshooting_steps": [
+        "Check the battery indicator LED. No LED activity = dead batteries.",
+        "If LED shows low battery (1 blink every 2 seconds) or no response: replace all 4 AA batteries with lithium batteries (ZE-SEN-BATT-AA, $12.00).",
+        "After battery replacement, allow 30-second calibration period with sensing zone clear.",
+        "Clean sensor lens with non-abrasive cloth and mild soap — do not use solvents.",
+        "If issue persists after battery replacement: remove and clean the solenoid inline filter screen inside the supply hose connector.",
+        "Adjust sensor range using the adjustment dial on the control box (under counter or behind access panel).",
+        "If cleaning does not restore function, replace solenoid ZE-AQ-SOL-100 ($65.00).",
+        "If solenoid replacement fails, replace sensor module ZE-SEN-100 ($55.00)."
+      ],
+      "series_rule": "Parts are universal (no series distinction for sensor faucets).",
+      "primary_part": {
+        "part_number": "ZE-SEN-BATT-AA",
+        "part_name": "Lithium AA Battery Pack (4 pcs)",
+        "price": 12.00,
+        "is_consumable": true
+      },
+      "secondary_part": {
+        "part_number": "ZE-AQ-SOL-100",
+        "part_name": "AquaSense Faucet Solenoid",
+        "price": 65.00,
+        "is_consumable": false
+      }
+    },
+    {
+      "symptom_title": "Sensor Faucet Low Water Flow",
+      "product_category": "sensor_faucet",
+      "symptoms": ["low_water_flow", "weak_stream"],
+      "likely_cause": "Clogged aerator or inline filter screen (first check). Secondary: solenoid not opening fully.",
+      "confidence_pct": "75%",
+      "troubleshooting_steps": [
+        "Remove and clean the aerator at the faucet tip — mineral buildup commonly reduces flow.",
+        "Remove the supply hose connector and clean the inline filter screen.",
+        "Check water supply pressure (20-80 PSI optimal for sensor faucets).",
+        "Ensure solenoid valve is opening fully — replace ZE-AQ-SOL-100 ($65.00) if valve is partially stuck.",
+        "Replace inlet strainer screen ZE-STR-100 ($8.00) if clogged with debris."
+      ],
+      "series_rule": "Parts are universal.",
+      "primary_part": {
+        "part_number": "ZE-AQ-SOL-100",
+        "part_name": "AquaSense Faucet Solenoid",
+        "price": 65.00,
+        "is_consumable": false
+      },
+      "secondary_part": {
+        "part_number": "ZE-STR-100",
+        "part_name": "Inlet Strainer Screen (5-pack)",
+        "price": 8.00,
+        "is_consumable": true
+      }
+    }
+  ]
+}

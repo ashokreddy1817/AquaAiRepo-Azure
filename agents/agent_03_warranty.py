@@ -13,12 +13,12 @@ from dotenv import load_dotenv
 from pydantic import Field
 
 from .client import get_client
-from .search_helper import get_search_context
+from .local_data_helper import get_search_context
 
 load_dotenv(override=False)
 
 TODAY = date.today().isoformat()
-APPROVAL_THRESHOLD_USD = 50.00
+APPROVAL_THRESHOLD_USD = 150.00
 
 
 @tool(approval_mode="never_require")
@@ -40,7 +40,7 @@ def validate_warranty(
     if context:
         return json.dumps({
             "found": True,
-            "source": "azure_ai_search",
+            "source": "local_data",
             "serial_number": serial_number,
             "product_category": product_category,
             "part_number": part_number,

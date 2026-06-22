@@ -134,4 +134,4 @@ ADD approval_agent   → if priority high/critical OR warranty_claim OR parts ne
 
 async def run_intake_agent(agent: Agent, user_message: str) -> dict:
     await agent.run(user_message)
-    return dict(routing_decision)
+    return dict(routing_decision) 

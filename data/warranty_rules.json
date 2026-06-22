@@ -1,0 +1,115 @@
+{
+  "approval_thresholds": {
+    "service_action_usd": 50.00,
+    "communication_usd": 150.00,
+    "director_approval_usd": 500.00
+  },
+  "warranty_rules": [
+    {
+      "product_category": "flush_valve",
+      "warranty_period_years": 3,
+      "warranty_type": "standard",
+      "parts_covered": true,
+      "labor_covered": false,
+      "consumables_excluded": true,
+      "covered_components": [
+        "diaphragm kit",
+        "solenoid operator",
+        "sensor control module",
+        "valve body",
+        "top cap"
+      ],
+      "excluded_components": [
+        "control stop repair kit",
+        "strainer screens",
+        "batteries"
+      ],
+      "claim_rule": "Serial number and purchase/install date required. Warranty period is 3 years from date of installation. Consumables (strainer screens, batteries) are never covered. Damage from improper installation or water quality issues voids warranty."
+    },
+    {
+      "product_category": "bottle_filling_station",
+      "warranty_period_years": 5,
+      "warranty_type": "standard",
+      "parts_covered": true,
+      "labor_covered": false,
+      "consumables_excluded": true,
+      "covered_components": [
+        "PCB control board",
+        "solenoid valve",
+        "pressure regulator",
+        "housing",
+        "display panel"
+      ],
+      "excluded_components": [
+        "filter cartridges",
+        "inlet strainer screens",
+        "batteries"
+      ],
+      "claim_rule": "Serial number and purchase/install date required. Warranty period is 5 years from date of installation. Filter cartridges and strainer screens are consumables — NEVER covered under warranty. Customer pays full cost for consumable replacements."
+    },
+    {
+      "product_category": "drinking_fountain",
+      "warranty_period_years": 5,
+      "warranty_type": "standard",
+      "parts_covered": true,
+      "labor_covered": false,
+      "consumables_excluded": true,
+      "covered_components": [
+        "compressor",
+        "condenser fan motor",
+        "thermostat",
+        "refrigerant control valve",
+        "push-button valve cartridge",
+        "compressor isolation grommets",
+        "housing"
+      ],
+      "excluded_components": [
+        "filters",
+        "strainer screens",
+        "batteries"
+      ],
+      "claim_rule": "Serial number and purchase/install date required. Warranty period is 5 years from date of installation. Cosmetic damage and damage from water hammer or improper installation void warranty."
+    },
+    {
+      "product_category": "sensor_faucet",
+      "warranty_period_years": 3,
+      "warranty_type": "standard",
+      "parts_covered": true,
+      "labor_covered": false,
+      "consumables_excluded": true,
+      "covered_components": [
+        "solenoid valve",
+        "sensor module",
+        "control board"
+      ],
+      "excluded_components": [
+        "batteries",
+        "aerator",
+        "strainer screens"
+      ],
+      "claim_rule": "Serial number and purchase/install date required. Warranty period is 3 years from date of installation. Batteries are consumables — NEVER covered. Damage from hard water or improper installation voids warranty."
+    }
+  ],
+  "consumable_classification": {
+    "is_consumable_true": [
+      "filter cartridges (51300C, 51600C)",
+      "inlet strainer screens (ZE-STR-100)",
+      "batteries (ZE-SEN-BATT-AA)",
+      "aerators",
+      "o-rings"
+    ],
+    "is_consumable_false": [
+      "diaphragm kits (ZE-DIAPH-6200, ZE-DIAPH-6000)",
+      "solenoid operators (ZE-SOL-6200, ZE-SOL-6000, ZE-AQ-SOL-100)",
+      "sensor control modules (ZE-CTRL-6000, ZE-CTRL-6200)",
+      "control stop repair kits (ZE-STOP-100)",
+      "compressor isolation grommets (ZE-GRM-100)",
+      "condenser fan motors (ZE-FAN-200)",
+      "valve cartridges (ZE-CART-2100)",
+      "thermostats (ZE-THR-100)",
+      "refrigerant control valves (ZE-RCV-100)",
+      "PCB control boards (98536C)",
+      "sensor modules (ZE-SEN-100)"
+    ]
+  }
+}

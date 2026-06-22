@@ -12,11 +12,11 @@ from dotenv import load_dotenv
 from pydantic import Field
 
 from .client import get_client
-from .search_helper import search_azure_index, SEARCH_INDEX_JSON, SEARCH_INDEX_PDF
+from .local_data_helper import search_azure_index, SEARCH_INDEX_JSON, SEARCH_INDEX_PDF
 
 load_dotenv(override=False)
 
-APPROVAL_THRESHOLD_USD = 50.00
+APPROVAL_THRESHOLD_USD = 150.00
 
 
 def _get_parts_context(product_category, symptoms, known_part_number):
@@ -31,7 +31,7 @@ def _get_parts_context(product_category, symptoms, known_part_number):
         t = doc.get("chunk", "").strip()
         if t:
             parts.append(f"[Parts Data {i}]\n{t}")
-    for i, doc in enumerate(pdf_chunks, 1):
+    for i, doc in enumerate(pdf_chunks, 1): 
         t = doc.get("chunk", "").strip()
         if t:
             parts.append(f"[Parts Catalog {i}]\n{t}")
@@ -50,7 +50,7 @@ def recommend_part(
     if context:
         return json.dumps({
             "found": True,
-            "source": "azure_ai_search",
+            "source": "local_data",
             "product_category": product_category,
             "symptoms_reported": symptoms,
             "known_part_number": known_part_number,

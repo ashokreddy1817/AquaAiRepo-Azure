@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 from pydantic import Field
 
 from .client import get_client
-from .search_helper import get_search_context, search_azure_index, SEARCH_INDEX_JSON
+from .local_data_helper import get_search_context, search_azure_index, SEARCH_INDEX_JSON
 
 load_dotenv(override=False)
 
@@ -50,7 +50,7 @@ def search_product_knowledge(
             full_context += f"\n\n--- SECONDARY PARTS DATA ---{secondary_context}"
         return json.dumps({
             "found": True,
-            "source": "azure_ai_search",
+            "source": "local_data",
             "product_category": product_category,
             "symptoms_reported": symptoms,
             "serial_number": serial_number,
@@ -60,7 +60,7 @@ def search_product_knowledge(
 
     return json.dumps({
         "found": False,
-        "source": "none",
+        "source": "local_data",
         "product_category": product_category,
         "message": f"No knowledge found for {product_category}.",
     })
@@ -196,7 +196,7 @@ async def run_knowledge_agent(agent, intake_result):
                 raw = raw[4:]
             raw = raw.strip()
         result = json.loads(raw)
-        result["source"] = "azure_ai_search"
+        result["source"] = "local_data"
         result["found"] = True
     except (json.JSONDecodeError, IndexError):
         print(f"  WARNING: KnowledgeAgent returned non-JSON")
